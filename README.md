@@ -49,7 +49,7 @@ both agent types again at session start from their files, with `effort` added.
   ([Mythos 5.2](https://platform.claude.com/docs/en/models/mythos-5-2/overview)). The plugin chooses the
   model; it grants nothing. To check your account, run `/model claude-mythos-5-2` in a session and send a
   message.
-- **Claude Code 2.1.327 or later**, the release it is checked on; `engines` in `plugin.json` states it.
+- **Claude Code 2.1.327 or later**; `engines` in `plugin.json` states it, and CI checks the plugin on the release pinned in `.github/ci/package.json`.
 - **Cost.** Mythos is priced like Fable 5.2 and at twice Opus 5.5 per token
   ([Pricing](https://platform.claude.com/docs/en/about-claude/pricing)). Routing `all` sends every subagent
   there; start with `off` or `on`.
