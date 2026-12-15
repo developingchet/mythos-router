@@ -17,6 +17,12 @@ The plugin adds two agent types pinned to Mythos, and optionally routes other su
 
 An independent project, not affiliated with or supported by Anthropic.
 
+![Opus asks a read-only Mythos analyst whether an accepted password followed by an MFA denial proves a successful sign-in. The analyst says the log does not show a completed login.](demos/delegate-to-mythos.gif)
+
+Opus stays in the main session while Mythos checks two sign-in events. This reconstruction combines
+the plugin's default status message with a real delegation using synthetic logs.
+[Read the demo walkthrough](demos/README.md).
+
 ## How it works
 
 - **Agent types.** `mythos-router:general` has the caller's tools; `mythos-router:analyst` can only read and
