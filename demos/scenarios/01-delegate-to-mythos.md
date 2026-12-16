@@ -2,17 +2,18 @@
 
 ![The status command identifies the Mythos agent types. Opus delegates a synthetic sign-in log to the analyst and returns its conclusion.](../delegate-to-mythos.gif)
 
-The 23-second animation combines the default status response, checked in the plugin test kit,
-with a real Claude Code CLI delegation. The run reported both `claude-opus-5-5` and
-`claude-mythos-5-2`. The terminal layout, task description and timing are reconstructed.
-The reply is shortened.
+This 23-second reconstruction shows version 0.0.3 on Claude Code 2.1.348 after a
+successful `/mythos-subagents verify`. It pairs the status display with a live delegation
+using synthetic logs. The prompt and answer are shortened. The routing mode is off.
+Verification is optional and may consume quota. A fresh session without a cached probe
+shows unverified availability.
 
 | Time | What happens |
 | --- | --- |
-| 0–5 s | `/mythos-subagents status` lists the two Mythos agents, their model and the routing mode. With routing off, other agent types keep their own models. |
-| 5–11 s | The user asks Opus to send two synthetic events to `mythos-router:analyst`. |
-| 11–16 s | Opus delegates the log to the read-only analyst. The two events are in the prompt, so the analyst needs no files. |
-| 16–23 s | Opus relays the assessment. A password was accepted at 09:41 and MFA was denied at 09:42. Those events alone do not establish a completed login. |
+| 0–6 s | Status shows the configured and effective model, last answer, routing mode and effort. |
+| 6–11 s | The user asks Opus to send two synthetic events to `mythos-router:analyst`. |
+| 11–17 s | Opus delegates the log to the read-only analyst. The two events are in the prompt, so the analyst needs no files. |
+| 17–23 s | Opus relays the assessment. A password was accepted at 09:41 and MFA was denied at 09:42. Those events alone do not establish a completed login. |
 
 ## Try the same prompt
 

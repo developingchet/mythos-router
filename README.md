@@ -20,8 +20,19 @@ An independent project, not affiliated with or supported by Anthropic.
 ![Opus asks a read-only Mythos analyst whether an accepted password followed by an MFA denial proves a successful sign-in. The analyst says the log does not show a completed login.](demos/delegate-to-mythos.gif)
 
 Opus stays in the main session while Mythos checks two sign-in events. This reconstruction combines
-the plugin's default status message with a real delegation using synthetic logs.
+a recent model verification with a real read-only delegation using synthetic logs.
 [Read the demo walkthrough](demos/README.md).
+
+## Quick start
+
+Check [account requirements](#before-you-install) and [install the plugin](#install).
+Run `/mythos-subagents status` to see the configured model, effective effort and routing.
+For a first task, ask the analyst to explain two sign-in events you supply. Check
+`/tasks` for the model that actually ran. The plugin selects a model. The model
+interprets the evidence using the permissions already granted to the agent.
+
+If access is unclear, `/mythos-subagents verify` makes a small model request that
+may use quota. See [options](#options) and [known limits](#known-limits) for overrides.
 
 ## How it works
 
@@ -189,7 +200,17 @@ searches to a smaller one.
 | `on` | For this session, general-purpose agents run on Mythos when the caller names no model |
 | `all` | For this session, every new subagent, teammate and workflow agent runs on Mythos |
 | `off` | For this session, only the agent types run on Mythos |
-| `check` | Looks for a newer Mythos release now |
+| `check` | Looks for a newer release and identifies cached results |
+| `verify` | Probes the effective model once. A timeout leaves routing unchanged |
+| `verify fallback` | If verification fails, probes the configured model and pins it on success |
+| `reset` | Clears discovery data and the session pin, and waits a day before automatic discovery |
+| `pin [id]` / `unpin` | Pins the current or specified numeric Mythos ID for this plugin session, or resumes normal selection |
+| `history on` / `history` / `history off` | Enables, shows or clears the last 20 routing decisions in memory. No prompts or responses are kept |
+
+Status separates configured and effective models, time since the last probe, and each agent's effort
+when registration falls back. These controls require the session owner. Verification uses the same
+short, potentially billable requests as discovery. Pins and history are lost when the module reloads.
+History describes the requested routing decision. Check `/tasks` for the model that actually ran.
 
 Forks always inherit the parent's model, and resumed agents keep theirs. Only the session's owner can turn
 routing on or run `check`: typed at the prompt, sent through Remote Control or run from an SDK host. Other
@@ -247,6 +268,11 @@ If a Mythos spawn starts on a different model, a toast names both. The usual cau
 Needs Claude Code 2.1.327 or later. CI checks the plugin against the release pinned in
 [`.github/ci/package.json`](.github/ci/package.json). Since the mods API can change between releases,
 Dependabot opens a pull request for each new Claude Code release, and the pin moves only once CI passes on it.
+
+Version 0.0.3 was also exercised in an interactive Claude Code 2.1.348 session.
+With routing `on`, `/tasks` showed Mythos 5.2 for the dedicated general agent and
+general-purpose agent, and Opus 5.5 for Explore. With `all`, Explore used Mythos 5.2.
+The main session remained on Opus.
 
 ## Known limits
 

@@ -71,17 +71,48 @@ export async function checkForNewer(
   configured: string,
   isForced: boolean,
 ): Promise<string | undefined> {
+  const generation = await $.store.get('discoveryGeneration')
   const now = await $.clock.now()
   const checkedAt = await $.store.get(CHECKED_AT_KEY)
-  const isRecent = typeof checkedAt === 'number' && now - checkedAt < CHECK_INTERVAL_MS
+  const isRecent = typeof checkedAt === 'number' && checkedAt <= now && now - checkedAt < CHECK_INTERVAL_MS
   if (isRecent && !isForced) return undefined
 
   await $.store.set(CHECKED_AT_KEY, now)
   const before = newerOf(configured, await storedNewest($))
   const after = await probeFrom($, before)
-  if (after === before) return undefined
+  const latest = await storedNewest($)
+  if (after === before || newerOf(after, latest) !== after || await $.store.get('discoveryGeneration') !== generation) return undefined
 
   await $.store.set(NEWEST_KEY, after)
+  await $.store.set('verifiedModel', { model: after, at: await $.clock.now() })
 
   return after
+}
+
+export async function clearDiscovery($: EngineInterface): Promise<void> {
+  const generation = await $.store.get('discoveryGeneration')
+  await $.store.set('discoveryGeneration', typeof generation === 'number' ? generation + 1 : 1)
+  await $.store.set(NEWEST_KEY, null)
+  await $.store.set('verifiedModel', null)
+  await $.store.set(CHECKED_AT_KEY, await $.clock.now())
+}
+
+export async function verifyModel($: EngineInterface, model: string): Promise<boolean> {
+  const generation = await $.store.get('discoveryGeneration')
+  const ok = await answers($, model)
+  const at = await $.clock.now()
+  if (await $.store.get('discoveryGeneration') === generation) {
+    await $.store.set('verifiedModel', { model, at, failed: !ok })
+  }
+  return ok
+}
+
+export async function verification($: EngineInterface, model: string): Promise<string> {
+  const value = await $.store.get('verifiedModel')
+  if (!value || typeof value !== 'object' || !('model' in value) || value.model !== model ||
+      !('at' in value) || typeof value.at !== 'number' || !Number.isFinite(value.at)) return 'unverified'
+  const now = await $.clock.now()
+  if (value.at < 0 || value.at > now) return 'unverified'
+  const minutes = Math.floor((now - value.at) / 60_000)
+  return `${'failed' in value && value.failed ? 'last probe inconclusive' : 'last answered'} ${minutes} min ago`
 }

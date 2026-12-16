@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.3 - 2026-12-15
+
+- Refresh the sign-in triage walkthrough with the effective model and verification age.
+
+- Report actual effort overrides and distinguish remembered discoveries from fresh answers.
+- Add owner-controlled verification, fallback, session pinning, reset and optional routing history.
+
 ## 0.0.2 - 2026-11-20
 
 - The `effort` option sets the effort level of `mythos-router:general` and `mythos-router:analyst`: `auto`, the

@@ -69,7 +69,7 @@ describe('check for a newer Mythos', () => {
     await $.command.run(commandInput('check'))
     const second = await $.command.run(commandInput('check'))
 
-    expect(JSON.stringify(second)).toContain('claude-mythos-5-3 answers')
+    expect(JSON.stringify(second)).toContain('claude-mythos-5-3 is cached and was not rechecked')
   })
 
   test('a second check with autoUpgrade on says nothing newer than the model in use', { options: upgrading }, async ($, on) => {
@@ -116,4 +116,81 @@ describe('check for a newer Mythos', () => {
     expect(JSON.stringify(reply)).toContain("can only be run by the session's owner")
     expect(asked).toEqual([])
   })
+})
+
+test('verification, opt-in fallback, history and reset respect ownership', { options: quiet }, async ($, on) => {
+  mock.store(on, { newestModel: 'claude-mythos-5-3' })
+  mock.clock(on, { now: DAY_MS * 10 })
+  const asked: string[] = []
+  on('model.complete', fakeModels({ 'claude-mythos-5-2': 'answer' }, asked))
+  const seen: (string | undefined)[] = []
+  on('agent.spawn', recordSpawns(seen))
+  await $.command.run(commandInput('verify', 'channel'))
+  expect(asked).toEqual([])
+  await $.command.run(commandInput('history on'))
+  await $.command.run(commandInput('pin claude-mythos-5-3'))
+  await $.agent.spawn(spawnInput({ subagentType: 'mythos-router:general' }))
+  expect(seen).toEqual(['claude-mythos-5-3'])
+  expect((await $.command.run(commandInput('history'))).text).toContain('dedicated agent requested')
+  expect((await $.command.run(commandInput('verify fallback'))).text).toContain('pinned claude-mythos-5-2')
+  expect((await $.command.run(commandInput('status'))).text).toContain('last answered')
+  expect(asked).toEqual(['claude-mythos-5-3', 'claude-mythos-5-2'])
+  await $.command.run(commandInput('reset'))
+  expect((await $.command.run(commandInput('status'))).text).toContain('unverified')
+})
+
+test('a conversation change clears both pin and decision history', { options: quiet }, async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: DAY_MS })
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  await $.command.run(commandInput('history on'))
+  await $.command.run(commandInput('pin claude-mythos-5-3'))
+  await $.session.end({ reason: 'clear', sessionId: 'old', resume: { id: 'old' } })
+  expect((await $.command.run(commandInput('history'))).text).toContain('history is off')
+  expect((await $.command.run(commandInput('status'))).text).toContain('effective claude-mythos-5-2')
+})
+
+test('a refused verification preserves the pin and does not try a fallback', { options: quiet }, async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: DAY_MS })
+  const asked: string[] = []
+  on('model.complete', fakeModels({ 'claude-mythos-5-3': 'throw' }, asked))
+  await $.command.run(commandInput('pin claude-mythos-5-3'))
+  await $.command.run(commandInput('verify'))
+  const reply = await $.command.run(commandInput('status'))
+  expect(reply.text).toContain('effective claude-mythos-5-3 (pinned)')
+  expect(reply.text).toContain('last probe inconclusive')
+  expect(asked).toEqual(['claude-mythos-5-3'])
+})
+
+test('owner repinning while fallback is in flight takes precedence', { options: quiet }, async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: DAY_MS })
+  const respond = fakeModels({ 'claude-mythos-5-2': 'answer' }, [])
+  on('model.complete', async (_, event) => {
+    if (event.model === 'claude-mythos-5-2') await $.command.run(commandInput('pin claude-mythos-5-4'))
+    return respond(_, event)
+  })
+  await $.command.run(commandInput('pin claude-mythos-5-3'))
+  await $.command.run(commandInput('verify fallback'))
+  expect((await $.command.run(commandInput('status'))).text).toContain('effective claude-mythos-5-4 (pinned)')
+})
+
+test('overlapping checks do not duplicate probes or restore reset discoveries', { options: quiet }, async ($, on) => {
+  mock.store(on)
+  mock.clock(on, { now: DAY_MS })
+  let other = ''
+  const respond = fakeModels({ 'claude-mythos-5-3': 'answer' }, [])
+  on('model.complete', async (_, event) => {
+    if (!other) {
+      other = 'started'
+      other = (await $.command.run(commandInput('check'))).text ?? ''
+      await $.command.run(commandInput('reset'))
+    }
+    return respond(_, event)
+  })
+  await $.command.run(commandInput('check'))
+  expect(other).toContain('already in progress')
+  expect((await $.command.run(commandInput('status'))).text).toContain('unverified')
+  expect((await $.command.run(commandInput('pin'))).text).toContain('claude-mythos-5-2')
 })
