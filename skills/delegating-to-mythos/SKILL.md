@@ -33,4 +33,7 @@ it observed from what it inferred.
 - If the user reports a toast saying a spawn started on another model, or the spawn fails with a model or
   access error, do not retry. Tell the user: `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` overrides every subagent's
   model, and Mythos needs an account verified for it.
-- `/mythos-subagents status` shows the model and routing mode; while a subagent runs, `/tasks` shows its model.
+- `/mythos-subagents status` shows effective effort, routing and the age of verification.
+  A cached discovery alone cannot establish current access. The owner can use `verify`
+  for a fresh model request, `reset` to clear discovery or `history on` to record
+  requested and started models without prompts. Use `/tasks` to check the model that ran.

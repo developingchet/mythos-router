@@ -118,6 +118,9 @@ describe('Mythos agent effort', () => {
 
     await $.session.start(sessionInput())
 
+    const status = await $.command.run(commandInput('status'))
+    expect(status.text).toContain("analyst — the model's default effort")
+    expect(status.text).toContain('general — high effort')
     expect(toasts).toEqual(["mythos-router: mythos-router:analyst run at the model's default effort, not high"])
   })
 

@@ -3,8 +3,8 @@ import type { AgentSpawnInput, EngineInterface, Register } from 'claude-code'
 
 import type { EffortLevel, RoutingMode } from '../types'
 import { configuredEffort, registerWithEffort } from './agent-effort'
-import { configuredModel, newerOf } from './model-id'
-import { checkForNewer, effectiveModel, storedNewest } from './upgrade'
+import { configuredModel, newerOf, parseMythos } from './model-id'
+import { checkForNewer, effectiveModel, storedNewest, clearDiscovery, verifyModel, verification } from './upgrade'
 
 const COMMAND = 'mythos-subagents'
 const AGENT_TYPES = ['general', 'analyst'] as const
@@ -63,10 +63,11 @@ const effortText = (effort: EffortLevel | undefined): string =>
 // The session's effort does not reach a subagent on another model, and an
 // agent.spawn hook cannot set one, so the configured level goes on the agent
 // types themselves: each is registered again from its file with `effort`.
-async function applyEffort($: EngineInterface, effort: EffortLevel): Promise<void> {
+async function applyEffort($: EngineInterface, effort: EffortLevel): Promise<string[]> {
   const applied = await Promise.all(AGENT_TYPES.map(name => registerWithEffort($, name, effort)))
   const kept = AGENT_TYPES.filter((_, i) => !applied[i]).map(name => `${$.plugin.name}:${name}`)
   if (kept.length > 0) $.ui.toast(`${$.plugin.name}: ${kept.join(', ')} run at the model's default effort, not ${effort}`)
+  return kept
 }
 
 async function currentMode($: EngineInterface, startMode: RoutingMode): Promise<RoutingMode> {
@@ -75,51 +76,117 @@ async function currentMode($: EngineInterface, startMode: RoutingMode): Promise<
 
 export const register: Register = (on, options) => {
   const { model: configured, isValid } = configuredModel(options.model)
-  const startMode = MODES[typeof options.routing === 'string' ? options.routing : 'off'] ?? 'off'
+  const startMode = typeof options.routing === 'string' && Object.hasOwn(MODES, options.routing)
+    ? MODES[options.routing] ?? 'off' : 'off'
   const autoUpgrade = options.autoUpgrade === true
   const effort = configuredEffort(options.effort)
+  let defaults: string[] = []
+  let pin: string | undefined
+  let revision = 0
+  let checking = false
+  let history: string[] | undefined
+  const record = (decision: string) => {
+    if (history) {
+      if (history.length >= 20) history.shift()
+      history.push(decision)
+    }
+  }
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: COMMAND,
       description: 'Run subagents on Claude Mythos: on, all, off, status, or check for a newer release',
-      argumentHint: 'on|all|off|status|check',
+      argumentHint: 'on|all|off|status|check|verify|reset|pin|unpin|history',
     })
     if (!isValid) $.ui.toast(`${$.plugin.name}: the model setting is not a claude-mythos-* ID; using ${configured}`)
     $.ui.status(statusText(await currentMode($, startMode)))
-    if (effort !== undefined) await applyEffort($, effort)
+    if (effort !== undefined) defaults = await applyEffort($, effort)
 
-    if (autoUpgrade) {
-      void checkForNewer($, configured, false)
-        .then(found => found === undefined || $.ui.toast(`Mythos subagents now run on ${found}`))
+    if (autoUpgrade && !pin && !checking) {
+      checking = true
+      const startedAt = revision
+      void checkForNewer($, configured, false, () => revision === startedAt)
+        .then(found => revision !== startedAt || pin !== undefined || found === undefined || $.ui.toast(`Mythos subagents now run on ${found}`))
         .catch(() => undefined)
+        .finally(() => { checking = false })
     }
 
+    return next(e)
+  })
+
+  on('session.end', async (_, e, next) => {
+    revision++
+    history = undefined
+    pin = undefined
     return next(e)
   })
 
   // Forks always inherit the parent's model and a resumed run keeps its own,
   // so neither takes a model rewrite.
   on('agent.spawn', async ($, e, next) => {
-    if (e.fork || e.resume !== undefined) return next(e)
-    if (!isMythosType(e.subagentType, $.plugin.name) && !wantsRoute(e, await currentMode($, startMode))) {
-      return next(e)
+    const dedicated = isMythosType(e.subagentType, $.plugin.name)
+    const preserved = e.fork ? 'fork inherits parent' : e.resume !== undefined ? 'resume keeps model' : undefined
+    const log = history
+    const mode = preserved || dedicated ? 'off' : await currentMode($, startMode)
+    const route = !preserved && (dedicated || wantsRoute(e, mode))
+    const model = route ? pin ?? await effectiveModel($, configured, autoUpgrade) : e.model
+    const reason = route ? (dedicated ? 'dedicated agent' : 'routing ' + mode)
+      : preserved ?? (mode === 'off' ? 'routing off' : e.model ? 'explicit model kept' : 'agent default kept')
+    const started = await next(route ? { ...e, model } : e)
+    if (log && log === history) {
+      const actual = started.deny === undefined ? 'started ' + started.model : 'start denied'
+      record(reason + ' requested ' + (model ?? 'inherited/default') + ' · ' + actual)
     }
-
-    const model = await effectiveModel($, configured, autoUpgrade)
-    const started = await next({ ...e, model })
-    if (started.deny === undefined && !started.model.includes(model)) {
-      $.ui.toast(`${e.subagentType} started on ${started.model}, not ${model}`)
+    if (route && model && started.deny === undefined && started.model !== model) {
+      $.ui.toast(e.subagentType + ' requested ' + model + ', started on ' + started.model)
     }
-
     return started
   }).catch(($, e, next) => next(e))
 
   on('command.run', { command: COMMAND }, async ($, e) => {
     const arg = e.args.trim().toLowerCase()
+    const requestedAt = revision
     const isOwner = OWNER_ORIGINS.has(e.origin.kind)
-    const model = await effectiveModel($, configured, autoUpgrade)
-    const wanted = MODES[arg]
+    const model = pin ?? await effectiveModel($, configured, autoUpgrade)
+    const wanted = Object.hasOwn(MODES, arg) ? MODES[arg] : undefined
+    if (['verify', 'verify fallback', 'reset', 'pin', 'unpin', 'history', 'history on', 'history off'].includes(arg) || arg.startsWith('pin ')) {
+      if (!isOwner) return { text: `/${COMMAND} ${arg} requires the session owner.` }
+      if (arg === 'history on' || arg === 'history off') {
+        history = arg === 'history on' ? [] : undefined
+        return { text: `Routing ${arg}. Earlier decisions cleared.` }
+      }
+      if (arg === 'history') return { text: history?.join('\n') || (history ? 'No decisions recorded.' : 'Routing history is off.') }
+      if (requestedAt !== revision) return { text: 'Settings changed. Check status and retry.' }
+      const request = ++revision
+      if (arg === 'reset') {
+        pin = undefined
+        await clearDiscovery($)
+        if (revision !== request) return { text: 'Discovery cleared. Check status for current settings.' }
+        return { text: `Discovery cleared. Using ${configured}.` }
+      }
+      if (arg === 'unpin') {
+        pin = undefined
+        return { text: `Session pin cleared. Using ${await effectiveModel($, configured, autoUpgrade)}.` }
+      }
+      if (arg === 'pin' || arg.startsWith('pin ')) {
+        const id = arg === 'pin' ? model : arg.slice(4).trim()
+        if (!parseMythos(id)) return { text: 'Expected a numeric Claude Mythos model ID.' }
+        pin = id
+        return { text: `Pinned ${id} for this session. Use verify to test access.` }
+      }
+      const answered = await verifyModel($, model, () => revision === request)
+      const stale = { text: 'Settings changed during verification. Check status and retry.' }
+      if (revision !== request) return stale
+      if (answered) return { text: `${model} answered.` }
+      const fallback = arg === 'verify fallback' && model !== configured &&
+        await verifyModel($, configured, () => revision === request)
+      if (revision !== request) return stale
+      if (fallback) {
+        pin = configured
+        return { text: `${model} did not answer. Verified and pinned ${configured} for this session.` }
+      }
+      return { text: `${model} could not be verified. Routing unchanged.` }
+    }
 
     if (wanted !== undefined) {
       if (wanted !== 'off' && !isOwner) return { text: `/${COMMAND} ${arg} can only be turned on by the session's owner.` }
@@ -133,17 +200,33 @@ export const register: Register = (on, options) => {
 
     if (arg === 'check') {
       if (!isOwner) return { text: `/${COMMAND} check can only be run by the session's owner.` }
-      const found = await checkForNewer($, configured, true)
+      if (checking) return { text: 'A release check is already in progress.' }
+      checking = true
+      let found: string | undefined
+      try {
+        found = await checkForNewer($, configured, true, () => revision === requestedAt)
+      } finally {
+        checking = false
+      }
+      if (requestedAt !== revision) return { text: 'Settings changed during discovery. Check status.' }
       const newest = found ?? newerOf(configured, await storedNewest($))
 
+      if (!found && newest !== configured) {
+        return { text: `No Mythos release newer than ${newest} answered. ${newest} is cached and was not rechecked.` }
+      }
+      if (pin) return { text: `Session pinned to ${pin}. ${found ? found + ' answered.' : 'No newer model answered.'}` }
       return { text: checkReply(newest, configured, model, autoUpgrade) }
     }
 
-    if (arg !== '' && arg !== 'status') return { text: `Usage: /${COMMAND} on|all|off|status|check` }
+    if (arg !== '' && arg !== 'status') return { text: `Usage: /${COMMAND} on|all|off|status|check|verify [fallback]|reset|pin [id]|unpin|history [on|off]` }
 
     const mode = await currentMode($, startMode)
-    const types = AGENT_TYPES.map(name => `${$.plugin.name}:${name}`).join(', ')
-
-    return { text: `${types} run on ${model} at ${effortText(effort)}. Routing ${mode}: ${describeMode(mode, model)}.` }
+    const types = AGENT_TYPES.map(name => `${$.plugin.name}:${name}`)
+    const levels = defaults.length ? types.map(type => `${type} — ${effortText(defaults.includes(type) ? undefined : effort)}`).join('\n')
+      : `${types.join(', ')} run on ${model} at ${effortText(effort)}.`
+    const availability = await verification($, model).catch(() => 'unverified')
+    return { text: [levels, `Configured ${configured} · effective ${model}${pin ? ' (pinned)' : ''} · ${availability}`,
+      `Auto-upgrade ${autoUpgrade ? 'on' : 'off'} · routing history ${history ? 'on' : 'off'}`,
+      `Routing ${mode}: ${describeMode(mode, model)}. Forks and resumes keep their models.`].join('\n') }
   }).catch(() => ({ text: `/${COMMAND} failed; the debug log (claude --debug) has the error.` }))
 }
