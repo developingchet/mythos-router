@@ -194,3 +194,35 @@ test('overlapping checks do not duplicate probes or restore reset discoveries', 
   expect((await $.command.run(commandInput('status'))).text).toContain('unverified')
   expect((await $.command.run(commandInput('pin'))).text).toContain('claude-mythos-5-2')
 })
+
+for (const olderSucceeds of [false, true]) {
+  test('latest probe owns verification status when older success is ' + olderSucceeds, { options: quiet }, async ($, on) => {
+    mock.store(on)
+    mock.clock(on, { now: DAY_MS })
+    let nested = false
+    on('model.complete', async (_, event) => {
+      const older = !nested
+      if (older) {
+        nested = true
+        await $.command.run(commandInput('verify'))
+      }
+      return fakeModels(older === olderSucceeds ? { 'claude-mythos-5-2': 'answer' } : {}, [])(_, event)
+    })
+    expect((await $.command.run(commandInput('verify'))).text).toContain('Settings changed')
+    expect((await $.command.run(commandInput('status'))).text).toContain(olderSucceeds ? 'last probe inconclusive' : 'last answered')
+  })
+}
+
+test('a numeric prefix collision warns and records both models', { options: quiet }, async ($, on) => {
+  mock.store(on)
+  const messages: string[] = []
+  on('ui.toast', (_, e) => {
+    messages.push(e.text)
+    return { value: undefined }
+  })
+  on('agent.spawn', () => ({ model: 'claude-mythos-5-20', agentId: 'one' }))
+  await $.command.run(commandInput('history on'))
+  await $.agent.spawn(spawnInput({ subagentType: 'mythos-router:general' }))
+  expect(messages.length).toBe(1)
+  expect((await $.command.run(commandInput('history'))).text).toContain('requested claude-mythos-5-2 · started claude-mythos-5-20')
+})

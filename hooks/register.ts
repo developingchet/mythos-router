@@ -85,6 +85,12 @@ export const register: Register = (on, options) => {
   let revision = 0
   let checking = false
   let history: string[] | undefined
+  const record = (decision: string) => {
+    if (history) {
+      if (history.length >= 20) history.shift()
+      history.push(decision)
+    }
+  }
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -99,7 +105,7 @@ export const register: Register = (on, options) => {
     if (autoUpgrade && !pin && !checking) {
       checking = true
       const startedAt = revision
-      void checkForNewer($, configured, false)
+      void checkForNewer($, configured, false, () => revision === startedAt)
         .then(found => revision !== startedAt || pin !== undefined || found === undefined || $.ui.toast(`Mythos subagents now run on ${found}`))
         .catch(() => undefined)
         .finally(() => { checking = false })
@@ -120,19 +126,20 @@ export const register: Register = (on, options) => {
   on('agent.spawn', async ($, e, next) => {
     const dedicated = isMythosType(e.subagentType, $.plugin.name)
     const preserved = e.fork ? 'fork inherits parent' : e.resume !== undefined ? 'resume keeps model' : undefined
+    const log = history
     const mode = preserved || dedicated ? 'off' : await currentMode($, startMode)
-    if (preserved || (!dedicated && !wantsRoute(e, mode))) {
-      if (history) history = [...history.slice(-19), preserved ?? (mode === 'off' ? 'routing off' : e.model ? 'explicit model kept' : 'agent default kept')]
-      return next(e)
+    const route = !preserved && (dedicated || wantsRoute(e, mode))
+    const model = route ? pin ?? await effectiveModel($, configured, autoUpgrade) : e.model
+    const reason = route ? (dedicated ? 'dedicated agent' : 'routing ' + mode)
+      : preserved ?? (mode === 'off' ? 'routing off' : e.model ? 'explicit model kept' : 'agent default kept')
+    const started = await next(route ? { ...e, model } : e)
+    if (log && log === history) {
+      const actual = started.deny === undefined ? 'started ' + started.model : 'start denied'
+      record(reason + ' requested ' + (model ?? 'inherited/default') + ' · ' + actual)
     }
-
-    const model = pin ?? await effectiveModel($, configured, autoUpgrade)
-    if (history) history = [...history.slice(-19), `${dedicated ? 'dedicated agent' : 'routing ' + mode} requested ${model}`]
-    const started = await next({ ...e, model })
-    if (started.deny === undefined && !started.model.includes(model)) {
-      $.ui.toast(`${e.subagentType} started on ${started.model}, not ${model}`)
+    if (route && model && started.deny === undefined && started.model !== model) {
+      $.ui.toast(e.subagentType + ' requested ' + model + ', started on ' + started.model)
     }
-
     return started
   }).catch(($, e, next) => next(e))
 
@@ -167,12 +174,14 @@ export const register: Register = (on, options) => {
         pin = id
         return { text: `Pinned ${id} for this session. Use verify to test access.` }
       }
-      const answered = await verifyModel($, model)
+      const answered = await verifyModel($, model, () => revision === request)
       const stale = { text: 'Settings changed during verification. Check status and retry.' }
       if (revision !== request) return stale
       if (answered) return { text: `${model} answered.` }
-      if (arg === 'verify fallback' && model !== configured && await verifyModel($, configured)) {
-        if (revision !== request) return stale
+      const fallback = arg === 'verify fallback' && model !== configured &&
+        await verifyModel($, configured, () => revision === request)
+      if (revision !== request) return stale
+      if (fallback) {
         pin = configured
         return { text: `${model} did not answer. Verified and pinned ${configured} for this session.` }
       }
@@ -195,7 +204,7 @@ export const register: Register = (on, options) => {
       checking = true
       let found: string | undefined
       try {
-        found = await checkForNewer($, configured, true)
+        found = await checkForNewer($, configured, true, () => revision === requestedAt)
       } finally {
         checking = false
       }

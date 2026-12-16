@@ -210,7 +210,7 @@ searches to a smaller one.
 Status separates configured and effective models, time since the last probe, and each agent's effort
 when registration falls back. These controls require the session owner. Verification uses the same
 short, potentially billable requests as discovery. Pins and history are lost when the module reloads.
-History describes the requested routing decision. Check `/tasks` for the model that actually ran.
+History records the requested model and the model reported at startup, or a denied start. It excludes prompts and clears when disabled. Check `/tasks` for the running agent. Overlapping probes only update verification status while their request is current.
 
 Forks always inherit the parent's model, and resumed agents keep theirs. Only the session's owner can turn
 routing on or run `check`: typed at the prompt, sent through Remote Control or run from an SDK host. Other

@@ -2,6 +2,8 @@
 
 ## 0.0.3 - 2026-12-15
 
+- Ignore superseded verification results. Compare whole model IDs and show requested and started models in optional history.
+
 - Refresh the sign-in triage walkthrough with the effective model and verification age.
 
 - Report actual effort overrides and distinguish remembered discoveries from fresh answers.

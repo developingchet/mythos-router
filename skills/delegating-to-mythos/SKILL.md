@@ -36,4 +36,4 @@ it observed from what it inferred.
 - `/mythos-subagents status` shows effective effort, routing and the age of verification.
   A cached discovery alone cannot establish current access. The owner can use `verify`
   for a fresh model request, `reset` to clear discovery or `history on` to record
-  routing decisions without prompts. Use `/tasks` to check the model that ran.
+  requested and started models without prompts. Use `/tasks` to check the model that ran.

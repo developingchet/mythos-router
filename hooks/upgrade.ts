@@ -70,6 +70,7 @@ export async function checkForNewer(
   $: EngineInterface,
   configured: string,
   isForced: boolean,
+  isCurrent: () => boolean,
 ): Promise<string | undefined> {
   const generation = await $.store.get('discoveryGeneration')
   const now = await $.clock.now()
@@ -81,10 +82,11 @@ export async function checkForNewer(
   const before = newerOf(configured, await storedNewest($))
   const after = await probeFrom($, before)
   const latest = await storedNewest($)
-  if (after === before || newerOf(after, latest) !== after || await $.store.get('discoveryGeneration') !== generation) return undefined
+  if (after === before || newerOf(after, latest) !== after || await $.store.get('discoveryGeneration') !== generation || !isCurrent()) return undefined
 
   await $.store.set(NEWEST_KEY, after)
-  await $.store.set('verifiedModel', { model: after, at: await $.clock.now() })
+  const at = await $.clock.now()
+  if (isCurrent()) await $.store.set('verifiedModel', { model: after, at })
 
   return after
 }
@@ -97,11 +99,11 @@ export async function clearDiscovery($: EngineInterface): Promise<void> {
   await $.store.set(CHECKED_AT_KEY, await $.clock.now())
 }
 
-export async function verifyModel($: EngineInterface, model: string): Promise<boolean> {
+export async function verifyModel($: EngineInterface, model: string, isCurrent: () => boolean): Promise<boolean> {
   const generation = await $.store.get('discoveryGeneration')
   const ok = await answers($, model)
   const at = await $.clock.now()
-  if (await $.store.get('discoveryGeneration') === generation) {
+  if (await $.store.get('discoveryGeneration') === generation && isCurrent()) {
     await $.store.set('verifiedModel', { model, at, failed: !ok })
   }
   return ok
