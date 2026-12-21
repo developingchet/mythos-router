@@ -1,8 +1,26 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { commandInput, fakeModels, quiet, recordSpawns, spawnInput } from './fixtures'
+import {
+  answerSessionStart,
+  commandInput,
+  failingModels,
+  fakeModels,
+  quiet,
+  recordSpawns,
+  sessionInput,
+  spawnInput,
+} from './fixtures'
 
 const DAY_MS = 24 * 60 * 60 * 1000
+const MINUTE_MS = 60 * 1000
+const PROBED = [
+  'claude-mythos-5-3',
+  'claude-mythos-5-4',
+  'claude-mythos-5-5',
+  'claude-mythos-5-6',
+  'claude-mythos-6',
+  'claude-mythos-6-1',
+]
 const upgrading = { autoUpgrade: true }
 
 describe('check for a newer Mythos', () => {
@@ -18,7 +36,16 @@ describe('check for a newer Mythos', () => {
     await $.agent.spawn(spawnInput({ subagentType: 'mythos-router:general' }))
 
     expect(JSON.stringify(reply)).toContain('now run on claude-mythos-5-4')
-    expect(asked).toEqual(['claude-mythos-5-3', 'claude-mythos-5-4', 'claude-mythos-5-5', 'claude-mythos-6'])
+    expect(asked).toEqual([
+      'claude-mythos-5-3',
+      'claude-mythos-5-4',
+      'claude-mythos-5-5',
+      'claude-mythos-5-6',
+      'claude-mythos-5-7',
+      'claude-mythos-5-8',
+      'claude-mythos-6',
+      'claude-mythos-6-1',
+    ])
     expect(seen).toEqual(['claude-mythos-5-4'])
   })
 
@@ -42,8 +69,52 @@ describe('check for a newer Mythos', () => {
     const reply = await $.command.run(commandInput('check'))
 
     expect(JSON.stringify(reply)).toContain('No Mythos release newer than claude-mythos-5-2')
-    expect(asked).toEqual(['claude-mythos-5-3', 'claude-mythos-6'])
+    expect(asked).toEqual(PROBED)
   })
+
+  test('finds a release that skips minor versions', { options: upgrading }, async ($, on) => {
+    mock.store(on)
+    mock.clock(on, { now: DAY_MS * 10 })
+    on('model.complete', fakeModels({ 'claude-mythos-5-6': 'answer' }, []))
+
+    const reply = await $.command.run(commandInput('check'))
+
+    expect(reply.text).toContain('now run on claude-mythos-5-6')
+  })
+
+  test('finds a .5 release from the start of a major', { options: { ...upgrading, model: 'claude-mythos-6' } }, async ($, on) => {
+    mock.store(on)
+    mock.clock(on, { now: DAY_MS * 10 })
+    on('model.complete', fakeModels({ 'claude-mythos-6-5': 'answer' }, []))
+
+    const reply = await $.command.run(commandInput('check'))
+
+    expect(reply.text).toContain('now run on claude-mythos-6-5')
+  })
+
+  for (const status of [null, 401, 429, 529]) {
+    test('says the check did not finish when a probe fails with status ' + status, { options: quiet }, async ($, on) => {
+      mock.store(on)
+      mock.clock(on, { now: DAY_MS * 10 })
+      on('model.complete', failingModels(status, []))
+
+      const reply = await $.command.run(commandInput('check'))
+
+      expect(reply.text).toContain('did not finish')
+    })
+  }
+
+  for (const status of [400, 403, 404]) {
+    test('takes status ' + status + ' as a verdict that there is no release', { options: quiet }, async ($, on) => {
+      mock.store(on)
+      mock.clock(on, { now: DAY_MS * 10 })
+      on('model.complete', failingModels(status, []))
+
+      const reply = await $.command.run(commandInput('check'))
+
+      expect(reply.text).toContain('No Mythos release newer than claude-mythos-5-2 answered.')
+    })
+  }
 
   test('with autoUpgrade off, reports a newer release without using it', { options: quiet }, async ($, on) => {
     mock.store(on)
@@ -115,6 +186,71 @@ describe('check for a newer Mythos', () => {
 
     expect(JSON.stringify(reply)).toContain("can only be run by the session's owner")
     expect(asked).toEqual([])
+  })
+})
+
+describe('automatic release check', () => {
+  test('that got no verdict is retried after an hour, not at every start', { options: upgrading }, async ($, on) => {
+    mock.store(on)
+    answerSessionStart(on)
+    const clock = mock.clock(on, { now: DAY_MS * 10 })
+    const asked: string[] = []
+    on('model.complete', failingModels(null, asked))
+
+    await $.session.start(sessionInput())
+    await clock.advance(30 * MINUTE_MS)
+    await $.session.start(sessionInput())
+    await clock.advance(0)
+    expect(asked).toEqual(PROBED)
+
+    await clock.advance(31 * MINUTE_MS)
+    await $.session.start(sessionInput())
+    await clock.advance(0)
+    expect(asked).toEqual([...PROBED, ...PROBED])
+  })
+
+  test('that finished waits a day', { options: upgrading }, async ($, on) => {
+    mock.store(on)
+    answerSessionStart(on)
+    const clock = mock.clock(on, { now: DAY_MS * 10 })
+    const asked: string[] = []
+    on('model.complete', fakeModels({}, asked))
+
+    await $.session.start(sessionInput())
+    await clock.advance(DAY_MS - MINUTE_MS)
+    await $.session.start(sessionInput())
+    await clock.advance(0)
+    expect(asked).toEqual(PROBED)
+
+    await clock.advance(2 * MINUTE_MS)
+    await $.session.start(sessionInput())
+    await clock.advance(0)
+    expect(asked).toEqual([...PROBED, ...PROBED])
+  })
+
+  test('that a pin interrupted is run again after an hour', { options: upgrading }, async ($, on) => {
+    mock.store(on)
+    answerSessionStart(on)
+    on('ui.toast', () => ({ value: undefined }))
+    const clock = mock.clock(on, { now: DAY_MS * 10 })
+    const asked: string[] = []
+    let isPinned = false
+    const respond = fakeModels({}, asked)
+    on('model.complete', async (_, event) => {
+      if (!isPinned) {
+        isPinned = true
+        await $.command.run(commandInput('pin claude-mythos-5-2'))
+      }
+      return respond(_, event)
+    })
+
+    await $.session.start(sessionInput())
+    await clock.advance(61 * MINUTE_MS)
+    await $.command.run(commandInput('unpin'))
+    await $.session.start(sessionInput())
+    await clock.advance(0)
+
+    expect(asked).toEqual([...PROBED, ...PROBED])
   })
 })
 
@@ -212,6 +348,18 @@ for (const olderSucceeds of [false, true]) {
     expect((await $.command.run(commandInput('status'))).text).toContain(olderSucceeds ? 'last probe inconclusive' : 'last answered')
   })
 }
+
+test("a start reported in a provider's spelling raises no warning", { options: quiet }, async ($, on) => {
+  mock.store(on)
+  const messages: string[] = []
+  on('ui.toast', (_, e) => {
+    messages.push(e.text)
+    return { value: undefined }
+  })
+  on('agent.spawn', () => ({ model: 'global.anthropic.claude-mythos-5-2', agentId: 'one' }))
+  await $.agent.spawn(spawnInput({ subagentType: 'mythos-router:general' }))
+  expect(messages).toEqual([])
+})
 
 test('a numeric prefix collision warns and records both models', { options: quiet }, async ($, on) => {
   mock.store(on)

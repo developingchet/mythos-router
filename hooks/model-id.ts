@@ -28,12 +28,40 @@ export const newerOf = (a: string, b: string | undefined): string => {
   return isNewer(right, left) ? (b as string) : a
 }
 
-/** The IDs a release after `id` would most likely carry: next minor, then next major. */
+// A line can skip several minor versions, as other Claude lines have, and a .5
+// release is asked for even when it is further ahead.
+const MINORS_AHEAD: readonly number[] = [1, 2, 3, 4]
+const HALF_STEP = 5
+const NEXT_MAJOR_MINORS: readonly number[] = [0, 1]
+
+/**
+ * The IDs a release after `id` would most likely carry, nearest first: the
+ * next four minors, the .5 if it is further ahead, then the next major's
+ * first two.
+ */
 export const successors = (id: string): readonly string[] => {
   const v = parseMythos(id)
   if (v === undefined) return []
 
-  return [formatMythos({ major: v.major, minor: v.minor + 1 }), formatMythos({ major: v.major + 1, minor: 0 })]
+  const near = MINORS_AHEAD.map(step => v.minor + step)
+  const minors = v.minor >= HALF_STEP || near.includes(HALF_STEP) ? near : [...near, HALF_STEP]
+
+  return [
+    ...minors.map(minor => ({ major: v.major, minor })),
+    ...NEXT_MAJOR_MINORS.map(minor => ({ major: v.major + 1, minor })),
+  ].map(formatMythos)
+}
+
+// A provider may put its own names in front of the ID, as Amazon Bedrock does
+// in `global.anthropic.claude-mythos-5-2`.
+const PROVIDER_PREFIX = /^.*\banthropic\./
+
+/** Whether `started`, in any provider's spelling, is the Mythos version `requested` names. */
+export const isSameMythos = (requested: string, started: string): boolean => {
+  const wanted = parseMythos(requested)
+  const actual = parseMythos(started.replace(PROVIDER_PREFIX, ''))
+
+  return wanted !== undefined && actual !== undefined && formatMythos(wanted) === formatMythos(actual)
 }
 
 /**

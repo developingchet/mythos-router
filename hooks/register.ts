@@ -3,8 +3,9 @@ import type { AgentSpawnInput, EngineInterface, Register } from 'claude-code'
 
 import type { EffortLevel, RoutingMode } from '../types'
 import { configuredEffort, registerWithEffort } from './agent-effort'
-import { configuredModel, newerOf, parseMythos } from './model-id'
+import { configuredModel, isSameMythos, newerOf, parseMythos } from './model-id'
 import { checkForNewer, effectiveModel, storedNewest, clearDiscovery, verifyModel, verification } from './upgrade'
+import type { CheckResult } from './upgrade'
 
 const COMMAND = 'mythos-subagents'
 const AGENT_TYPES = ['general', 'analyst'] as const
@@ -63,11 +64,12 @@ const effortText = (effort: EffortLevel | undefined): string =>
 // The session's effort does not reach a subagent on another model, and an
 // agent.spawn hook cannot set one, so the configured level goes on the agent
 // types themselves: each is registered again from its file with `effort`.
+// Resolves the names of the types that took the level.
 async function applyEffort($: EngineInterface, effort: EffortLevel): Promise<string[]> {
   const applied = await Promise.all(AGENT_TYPES.map(name => registerWithEffort($, name, effort)))
   const kept = AGENT_TYPES.filter((_, i) => !applied[i]).map(name => `${$.plugin.name}:${name}`)
   if (kept.length > 0) $.ui.toast(`${$.plugin.name}: ${kept.join(', ')} run at the model's default effort, not ${effort}`)
-  return kept
+  return AGENT_TYPES.filter((_, i) => applied[i])
 }
 
 async function currentMode($: EngineInterface, startMode: RoutingMode): Promise<RoutingMode> {
@@ -80,7 +82,8 @@ export const register: Register = (on, options) => {
     ? MODES[options.routing] ?? 'off' : 'off'
   const autoUpgrade = options.autoUpgrade === true
   const effort = configuredEffort(options.effort)
-  let defaults: string[] = []
+  // The agent types this load of the module has registered with `effort`.
+  let raised: readonly string[] = []
   let pin: string | undefined
   let revision = 0
   let checking = false
@@ -97,16 +100,19 @@ export const register: Register = (on, options) => {
       name: COMMAND,
       description: 'Run subagents on Claude Mythos: on, all, off, status, or check for a newer release',
       argumentHint: 'on|all|off|status|check|verify|reset|pin|unpin|history',
+    }).catch((error: unknown) => {
+      // The name can be taken. Routing, effort and the release check do not need it.
+      $.ui.toast(`${$.plugin.name}: /${COMMAND} is unavailable: ${error instanceof Error ? error.message : String(error)}`)
     })
-    if (!isValid) $.ui.toast(`${$.plugin.name}: the model setting is not a claude-mythos-* ID; using ${configured}`)
+    if (!isValid) $.ui.toast(`${$.plugin.name}: the model setting is not a numbered claude-mythos ID; using ${configured}`)
     $.ui.status(statusText(await currentMode($, startMode)))
-    if (effort !== undefined) defaults = await applyEffort($, effort)
+    if (effort !== undefined) raised = await applyEffort($, effort)
 
     if (autoUpgrade && !pin && !checking) {
       checking = true
       const startedAt = revision
       void checkForNewer($, configured, false, () => revision === startedAt)
-        .then(found => revision !== startedAt || pin !== undefined || found === undefined || $.ui.toast(`Mythos subagents now run on ${found}`))
+        .then(({ found }) => revision !== startedAt || pin !== undefined || found === undefined || $.ui.toast(`Mythos subagents now run on ${found}`))
         .catch(() => undefined)
         .finally(() => { checking = false })
     }
@@ -137,7 +143,7 @@ export const register: Register = (on, options) => {
       const actual = started.deny === undefined ? 'started ' + started.model : 'start denied'
       record(reason + ' requested ' + (model ?? 'inherited/default') + ' · ' + actual)
     }
-    if (route && model && started.deny === undefined && started.model !== model) {
+    if (route && model && started.deny === undefined && !isSameMythos(model, started.model)) {
       $.ui.toast(e.subagentType + ' requested ' + model + ', started on ' + started.model)
     }
     return started
@@ -202,15 +208,19 @@ export const register: Register = (on, options) => {
       if (!isOwner) return { text: `/${COMMAND} check can only be run by the session's owner.` }
       if (checking) return { text: 'A release check is already in progress.' }
       checking = true
-      let found: string | undefined
+      let result: CheckResult
       try {
-        found = await checkForNewer($, configured, true, () => revision === requestedAt)
+        result = await checkForNewer($, configured, true, () => revision === requestedAt)
       } finally {
         checking = false
       }
       if (requestedAt !== revision) return { text: 'Settings changed during discovery. Check status.' }
+      const { found, isComplete } = result
       const newest = found ?? newerOf(configured, await storedNewest($))
 
+      if (!found && !isComplete) {
+        return { text: `The check for a release newer than ${newest} did not finish: a probe got no verdict. Run it again later.` }
+      }
       if (!found && newest !== configured) {
         return { text: `No Mythos release newer than ${newest} answered. ${newest} is cached and was not rechecked.` }
       }
@@ -222,6 +232,9 @@ export const register: Register = (on, options) => {
 
     const mode = await currentMode($, startMode)
     const types = AGENT_TYPES.map(name => `${$.plugin.name}:${name}`)
+    const defaults = effort === undefined
+      ? []
+      : AGENT_TYPES.filter(name => !raised.includes(name)).map(name => `${$.plugin.name}:${name}`)
     const levels = defaults.length ? types.map(type => `${type} — ${effortText(defaults.includes(type) ? undefined : effort)}`).join('\n')
       : `${types.join(', ')} run on ${model} at ${effortText(effort)}.`
     const availability = await verification($, model).catch(() => 'unverified')

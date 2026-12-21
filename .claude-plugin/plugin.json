@@ -1,7 +1,7 @@
 {
   "name": "mythos-router",
   "displayName": "Mythos Router",
-  "version": "0.0.3",
+  "version": "0.1.0",
   "description": "Lets agents on any model start subagents on Claude Mythos: two Mythos agent types with a configurable effort level, optional routing of other subagents, and an optional check for newer Mythos releases. Needs an account with Mythos access.",
   "author": {
     "name": "developingchet"
@@ -37,7 +37,7 @@
     "model": {
       "type": "string",
       "title": "Mythos model",
-      "description": "The Mythos model ID subagents run on; autoUpgrade may use a newer one. Only claude-mythos-* IDs are accepted.",
+      "description": "The Mythos model ID subagents run on; autoUpgrade may use a newer one. Only numbered IDs such as claude-mythos-5-2 or claude-mythos-6 are accepted.",
       "default": "claude-mythos-5-2"
     },
     "effort": {
@@ -57,7 +57,7 @@
     "autoUpgrade": {
       "type": "boolean",
       "title": "Check for newer Mythos releases",
-      "description": "Once a day at session start, send a short request to the next Mythos model IDs and use the newest that answers instead of the model option.",
+      "description": "Once a day at session start, send a short request to the likely next Mythos model IDs and use the newest that answers instead of the model option.",
       "default": false
     }
   }

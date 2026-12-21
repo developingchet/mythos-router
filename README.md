@@ -209,7 +209,8 @@ searches to a smaller one.
 
 Status separates configured and effective models, time since the last probe, and each agent's effort
 when registration falls back. These controls require the session owner. Verification uses the same
-short, potentially billable requests as discovery. Pins and history are lost when the module reloads.
+short, potentially billable requests as discovery. Pins and history last until the conversation ends, with
+`/clear` or a resume inside the session, or the module reloads.
 History records the requested model and the model reported at startup, or a denied start. It excludes prompts and clears when disabled. Check `/tasks` for the running agent. Overlapping probes only update verification status while their request is current.
 
 Forks always inherit the parent's model, and resumed agents keep theirs. Only the session's owner can turn
@@ -221,7 +222,7 @@ agents, channels, schedules and plugins can only turn it off.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `routing` | `off` | The routing mode each session starts in: `off`, `on` or `all` |
-| `model` | `claude-mythos-5-2` | The Mythos model ID. Anything that is not a `claude-mythos-*` ID falls back to the default, with a toast |
+| `model` | `claude-mythos-5-2` | The Mythos model ID, `claude-mythos-<major>` or `claude-mythos-<major>-<minor>`. Anything else, a dated, named or provider-prefixed ID included, falls back to the default, with a toast |
 | `effort` | `auto` | The effort level of the agent types: `auto` (the model's default), `low`, `medium`, `high`, `xhigh` or `max` |
 | `autoUpgrade` | `false` | Check once a day for a newer Mythos release, and use the newest that answers instead of `model` |
 
@@ -244,22 +245,31 @@ Claude Code gives plugins no list of available models, so the plugin cannot read
 Two ways to follow new releases:
 
 - Set `model` to the new ID when a release ships.
-- Turn on `autoUpgrade`. Once a day, at the start of a session, the plugin sends a short request (capped at 16
-  output tokens) to the next minor and next major model IDs (after `claude-mythos-5-2`: `claude-mythos-5-3`,
-  then `claude-mythos-6`) and keeps climbing while they answer. A model that does not exist, refused access,
+- Turn on `autoUpgrade`. At the start of a session, at most once a day, the plugin sends a short request (capped
+  at 16 output tokens) to the model IDs a newer release would most likely carry, takes the first that answers
+  and looks past it the same way, up to four releases at a time. It asks, in order, for the next four minor
+  versions, the `.5` release if that is further ahead, and the next major's `.0` and `.1`: after
+  `claude-mythos-5-2`, that is `claude-mythos-5-3`, `-5-4`, `-5-5`, `-5-6`, `claude-mythos-6` and
+  `claude-mythos-6-1`.
+  A release outside that set is not found; set `model` to it. A model that does not exist, refused access,
   a rate limit or a timeout leaves the current one in place. A newer model it finds is announced in a toast,
   kept across sessions, and used while `autoUpgrade` stays on; turning it off goes back to `model`. A new major
   release can be priced differently, so check before leaving this on.
 
-`/mythos-subagents check` runs the same check at once, and with `autoUpgrade` off reports a newer model without
-using it. Claude Code logs an `unrecognized_model` line for each ID that does not exist yet; that is the
-expected answer.
+A check is finished once every ID it asked for has answered or been refused. When a request gets neither (no
+response, a timeout, a rate limit, a failed sign-in or a server error), or `/clear`, `verify` or `pin`
+interrupts the check, the next session start an hour or more later checks again instead of waiting a day.
+
+`/mythos-subagents check` runs the same check at once, says when it did not finish, and with `autoUpgrade` off
+reports a newer model without using it. Claude Code logs an `unrecognized_model` line for each ID that does not
+exist yet; that is the expected answer.
 
 The agent files name `claude-mythos-5-2`, which applies only if the hooks module does not load.
 
 ### When a spawn lands on another model
 
-If a Mythos spawn starts on a different model, a toast names both. The usual causes are
+If a Mythos spawn starts on a different model, a toast names both. A provider's spelling of the same version,
+such as `global.anthropic.claude-mythos-5-2` on Amazon Bedrock, is not a different model. The usual causes are
 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, which overrides every subagent's model including this plugin's
 ([Environment variables](https://code.claude.com/docs/en/env-vars)), and an account without Mythos access.
 
@@ -282,7 +292,9 @@ The main session remained on Opus.
 - The `effort` option needs the hooks module. Without it the agent files apply, which set no effort, because a
   plugin option cannot be substituted into an agent file's frontmatter.
 - `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` outranks the plugin.
-- The release check finds only IDs that follow the `claude-mythos-<major>-<minor>` pattern.
+- The release check finds only the IDs listed under [Staying on the newest Mythos](#staying-on-the-newest-mythos).
+- If another command already has the name `mythos-subagents`, a toast says so. The agent types, the `routing`
+  and `effort` options and the release check work without the command.
 
 ## Standards
 

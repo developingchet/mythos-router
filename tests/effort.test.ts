@@ -55,10 +55,10 @@ describe('agent files', () => {
 })
 
 /** Stands in for the engine beneath a session start, and returns the toasts it shows. */
-const startBeneath = (on: On): string[] => {
+const startBeneath = (on: On, setup: { isCommandTaken?: boolean } = {}): string[] => {
   const toasts: string[] = []
   mock.store(on)
-  answerSessionStart(on)
+  answerSessionStart(on, setup)
   answerAgentFiles(on)
   on('ui.toast', (_$: unknown, e: { text: string }) => {
     toasts.push(e.text)
@@ -126,10 +126,34 @@ describe('Mythos agent effort', () => {
 
   test('status names the level', { options: { ...quiet, effort: 'max' } }, async ($, on) => {
     startBeneath(on)
+    on('agent.register', recordRegistrations([]))
 
+    await $.session.start(sessionInput())
     const reply = await $.command.run(commandInput('status'))
 
     expect(reply.text).toContain('run on claude-mythos-5-2 at max effort')
+  })
+
+  test('status claims no level for types that were not registered', { options: { ...quiet, effort: 'max' } }, async ($, on) => {
+    startBeneath(on)
+
+    const reply = await $.command.run(commandInput('status'))
+
+    expect(reply.text).toContain("mythos-router:general \u2014 the model's default effort")
+    expect(reply.text).toContain("mythos-router:analyst \u2014 the model's default effort")
+    expect(reply.text).not.toContain('max effort')
+  })
+
+  test('a taken command name still gets the types their level', { options: { ...quiet, effort: 'high' } }, async ($, on) => {
+    const toasts = startBeneath(on, { isCommandTaken: true })
+    const seen: AgentSpec[] = []
+    on('agent.register', recordRegistrations(seen))
+
+    await $.session.start(sessionInput())
+
+    expect(seen.map(spec => `${spec.name}:${spec.effort}`)).toEqual(['general:high', 'analyst:high'])
+    expect(toasts.length).toBe(1)
+    expect(toasts[0]).toContain('/mythos-subagents is unavailable')
   })
 
   test("status names the model's default under auto", { options: quiet }, async ($, on) => {
