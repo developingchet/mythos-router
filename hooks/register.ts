@@ -3,7 +3,7 @@ import type { AgentSpawnInput, EngineInterface, Register } from 'claude-code'
 
 import type { EffortLevel, RoutingMode } from '../types'
 import { configuredEffort, registerWithEffort } from './agent-effort'
-import { configuredModel, newerOf, parseMythos } from './model-id'
+import { configuredModel, isSameMythos, newerOf, parseMythos } from './model-id'
 import { checkForNewer, effectiveModel, storedNewest, clearDiscovery, verifyModel, verification } from './upgrade'
 import type { CheckResult } from './upgrade'
 
@@ -138,7 +138,7 @@ export const register: Register = (on, options) => {
       const actual = started.deny === undefined ? 'started ' + started.model : 'start denied'
       record(reason + ' requested ' + (model ?? 'inherited/default') + ' · ' + actual)
     }
-    if (route && model && started.deny === undefined && started.model !== model) {
+    if (route && model && started.deny === undefined && !isSameMythos(model, started.model)) {
       $.ui.toast(e.subagentType + ' requested ' + model + ', started on ' + started.model)
     }
     return started

@@ -266,7 +266,8 @@ The agent files name `claude-mythos-5-2`, which applies only if the hooks module
 
 ### When a spawn lands on another model
 
-If a Mythos spawn starts on a different model, a toast names both. The usual causes are
+If a Mythos spawn starts on a different model, a toast names both. A provider's spelling of the same version,
+such as `global.anthropic.claude-mythos-5-2` on Amazon Bedrock, is not a different model. The usual causes are
 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, which overrides every subagent's model including this plugin's
 ([Environment variables](https://code.claude.com/docs/en/env-vars)), and an account without Mythos access.
 

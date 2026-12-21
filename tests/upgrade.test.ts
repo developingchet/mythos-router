@@ -341,6 +341,18 @@ for (const olderSucceeds of [false, true]) {
   })
 }
 
+test("a start reported in a provider's spelling raises no warning", { options: quiet }, async ($, on) => {
+  mock.store(on)
+  const messages: string[] = []
+  on('ui.toast', (_, e) => {
+    messages.push(e.text)
+    return { value: undefined }
+  })
+  on('agent.spawn', () => ({ model: 'global.anthropic.claude-mythos-5-2', agentId: 'one' }))
+  await $.agent.spawn(spawnInput({ subagentType: 'mythos-router:general' }))
+  expect(messages).toEqual([])
+})
+
 test('a numeric prefix collision warns and records both models', { options: quiet }, async ($, on) => {
   mock.store(on)
   const messages: string[] = []

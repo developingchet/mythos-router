@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { configuredModel, newerOf, successors } from '../hooks/model-id'
+import { configuredModel, isSameMythos, newerOf, successors } from '../hooks/model-id'
 
 describe('Mythos model IDs', () => {
   test('successors are a few minors ahead, then the start of the next major', () => {
@@ -20,6 +20,16 @@ describe('Mythos model IDs', () => {
       'claude-mythos-7',
       'claude-mythos-7-1',
     ])
+  })
+
+  test("a provider's spelling names the same version", () => {
+    const wanted = 'claude-mythos-5-2'
+    expect(isSameMythos(wanted, wanted)).toBe(true)
+    expect(isSameMythos(wanted, 'anthropic.claude-mythos-5-2')).toBe(true)
+    expect(isSameMythos(wanted, 'global.anthropic.claude-mythos-5-2')).toBe(true)
+    expect(isSameMythos(wanted, 'us.anthropic.claude-mythos-5-20')).toBe(false)
+    expect(isSameMythos(wanted, 'global.anthropic.claude-opus-5-5')).toBe(false)
+    expect(isSameMythos(wanted, 'claude-mythos-5-2-preview')).toBe(false)
   })
 
   test('newerOf compares versions, not strings', () => {

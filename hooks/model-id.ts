@@ -52,6 +52,18 @@ export const successors = (id: string): readonly string[] => {
   ].map(formatMythos)
 }
 
+// A provider may put its own names in front of the ID, as Amazon Bedrock does
+// in `global.anthropic.claude-mythos-5-2`.
+const PROVIDER_PREFIX = /^.*\banthropic\./
+
+/** Whether `started`, in any provider's spelling, is the Mythos version `requested` names. */
+export const isSameMythos = (requested: string, started: string): boolean => {
+  const wanted = parseMythos(requested)
+  const actual = parseMythos(started.replace(PROVIDER_PREFIX, ''))
+
+  return wanted !== undefined && actual !== undefined && formatMythos(wanted) === formatMythos(actual)
+}
+
 /**
  * The configured model, accepted only as a Mythos ID so a settings value
  * cannot send every subagent to an arbitrary model.
