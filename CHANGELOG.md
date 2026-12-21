@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.0 - 2026-12-21
+
+- The release check finds a release that skips minor versions. It asks for the next three minors, the `.5`
+  release when that is further ahead, and the next major's `.0` and `.1`, where it asked only for the next
+  minor and the next major.
+- A check that gets no verdict (no response, a timeout, a rate limit, a failed sign-in or a server error), or
+  that `/clear`, `verify` or `pin` interrupts, no longer uses up the day. It runs again at a session start an
+  hour or more later, and `/mythos-subagents check` says that it did not finish.
+- A Mythos spawn reported in a provider's spelling, such as `global.anthropic.claude-mythos-5-2`, no longer
+  raises a toast about starting on another model.
+- A taken `/mythos-subagents` command name no longer stops the `effort` option from applying, and `status`
+  names a level only for agent types registered with it.
+
 ## 0.0.3 - 2026-12-15
 
 - Ignore superseded verification results. Compare whole model IDs and show requested and started models in optional history.
