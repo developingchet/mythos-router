@@ -2,7 +2,7 @@
 
 ## 0.1.0 - 2026-12-21
 
-- The release check finds a release that skips minor versions. It asks for the next three minors, the `.5`
+- The release check finds a release that skips minor versions. It asks for the next four minors, the `.5`
   release when that is further ahead, and the next major's `.0` and `.1`, where it asked only for the next
   minor and the next major.
 - A check that gets no verdict (no response, a timeout, a rate limit, a failed sign-in or a server error), or

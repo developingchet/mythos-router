@@ -13,7 +13,14 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const MINUTE_MS = 60 * 1000
-const PROBED = ['claude-mythos-5-3', 'claude-mythos-5-4', 'claude-mythos-5-5', 'claude-mythos-6', 'claude-mythos-6-1']
+const PROBED = [
+  'claude-mythos-5-3',
+  'claude-mythos-5-4',
+  'claude-mythos-5-5',
+  'claude-mythos-5-6',
+  'claude-mythos-6',
+  'claude-mythos-6-1',
+]
 const upgrading = { autoUpgrade: true }
 
 describe('check for a newer Mythos', () => {
@@ -35,6 +42,7 @@ describe('check for a newer Mythos', () => {
       'claude-mythos-5-5',
       'claude-mythos-5-6',
       'claude-mythos-5-7',
+      'claude-mythos-5-8',
       'claude-mythos-6',
       'claude-mythos-6-1',
     ])
@@ -67,11 +75,11 @@ describe('check for a newer Mythos', () => {
   test('finds a release that skips minor versions', { options: upgrading }, async ($, on) => {
     mock.store(on)
     mock.clock(on, { now: DAY_MS * 10 })
-    on('model.complete', fakeModels({ 'claude-mythos-5-5': 'answer' }, []))
+    on('model.complete', fakeModels({ 'claude-mythos-5-6': 'answer' }, []))
 
     const reply = await $.command.run(commandInput('check'))
 
-    expect(reply.text).toContain('now run on claude-mythos-5-5')
+    expect(reply.text).toContain('now run on claude-mythos-5-6')
   })
 
   test('finds a .5 release from the start of a major', { options: { ...upgrading, model: 'claude-mythos-6' } }, async ($, on) => {

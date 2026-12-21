@@ -247,9 +247,10 @@ Two ways to follow new releases:
 - Set `model` to the new ID when a release ships.
 - Turn on `autoUpgrade`. At the start of a session, at most once a day, the plugin sends a short request (capped
   at 16 output tokens) to the model IDs a newer release would most likely carry, takes the first that answers
-  and looks past it the same way, up to four releases at a time. It asks, in order, for the next three minor
+  and looks past it the same way, up to four releases at a time. It asks, in order, for the next four minor
   versions, the `.5` release if that is further ahead, and the next major's `.0` and `.1`: after
-  `claude-mythos-5-2`, that is `claude-mythos-5-3`, `-5-4`, `-5-5`, `claude-mythos-6` and `claude-mythos-6-1`.
+  `claude-mythos-5-2`, that is `claude-mythos-5-3`, `-5-4`, `-5-5`, `-5-6`, `claude-mythos-6` and
+  `claude-mythos-6-1`.
   A release outside that set is not found; set `model` to it. A model that does not exist, refused access,
   a rate limit or a timeout leaves the current one in place. A newer model it finds is announced in a toast,
   kept across sessions, and used while `autoUpgrade` stays on; turning it off goes back to `model`. A new major

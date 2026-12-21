@@ -5,9 +5,9 @@ import { configuredModel, isSameMythos, newerOf, successors } from '../hooks/mod
 describe('Mythos model IDs', () => {
   test('successors are a few minors ahead, then the start of the next major', () => {
     expect(successors('claude-mythos-5-2')).toEqual(
-      ['claude-mythos-5-3', 'claude-mythos-5-4', 'claude-mythos-5-5', 'claude-mythos-6', 'claude-mythos-6-1'])
+      ['claude-mythos-5-3', 'claude-mythos-5-4', 'claude-mythos-5-5', 'claude-mythos-5-6', 'claude-mythos-6', 'claude-mythos-6-1'])
     expect(successors('claude-mythos-5-5')).toEqual(
-      ['claude-mythos-5-6', 'claude-mythos-5-7', 'claude-mythos-5-8', 'claude-mythos-6', 'claude-mythos-6-1'])
+      ['claude-mythos-5-6', 'claude-mythos-5-7', 'claude-mythos-5-8', 'claude-mythos-5-9', 'claude-mythos-6', 'claude-mythos-6-1'])
     expect(successors('claude-fable-5-2')).toEqual([])
   })
 
@@ -16,6 +16,7 @@ describe('Mythos model IDs', () => {
       'claude-mythos-6-1',
       'claude-mythos-6-2',
       'claude-mythos-6-3',
+      'claude-mythos-6-4',
       'claude-mythos-6-5',
       'claude-mythos-7',
       'claude-mythos-7-1',

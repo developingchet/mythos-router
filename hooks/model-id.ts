@@ -28,15 +28,15 @@ export const newerOf = (a: string, b: string | undefined): string => {
   return isNewer(right, left) ? (b as string) : a
 }
 
-// A line can skip minor versions, and other Claude lines have gone straight to
-// a .5 release, so that one is asked for even when it is further ahead.
-const MINORS_AHEAD: readonly number[] = [1, 2, 3]
+// A line can skip several minor versions, as other Claude lines have, and a .5
+// release is asked for even when it is further ahead.
+const MINORS_AHEAD: readonly number[] = [1, 2, 3, 4]
 const HALF_STEP = 5
 const NEXT_MAJOR_MINORS: readonly number[] = [0, 1]
 
 /**
  * The IDs a release after `id` would most likely carry, nearest first: the
- * next three minors, the .5 if it is further ahead, then the next major's
+ * next four minors, the .5 if it is further ahead, then the next major's
  * first two.
  */
 export const successors = (id: string): readonly string[] => {
