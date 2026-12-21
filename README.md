@@ -209,7 +209,8 @@ searches to a smaller one.
 
 Status separates configured and effective models, time since the last probe, and each agent's effort
 when registration falls back. These controls require the session owner. Verification uses the same
-short, potentially billable requests as discovery. Pins and history are lost when the module reloads.
+short, potentially billable requests as discovery. Pins and history last until the conversation ends, with
+`/clear` or a resume inside the session, or the module reloads.
 History records the requested model and the model reported at startup, or a denied start. It excludes prompts and clears when disabled. Check `/tasks` for the running agent. Overlapping probes only update verification status while their request is current.
 
 Forks always inherit the parent's model, and resumed agents keep theirs. Only the session's owner can turn
@@ -221,7 +222,7 @@ agents, channels, schedules and plugins can only turn it off.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `routing` | `off` | The routing mode each session starts in: `off`, `on` or `all` |
-| `model` | `claude-mythos-5-2` | The Mythos model ID. Anything that is not a `claude-mythos-*` ID falls back to the default, with a toast |
+| `model` | `claude-mythos-5-2` | The Mythos model ID, `claude-mythos-<major>` or `claude-mythos-<major>-<minor>`. Anything else, a dated, named or provider-prefixed ID included, falls back to the default, with a toast |
 | `effort` | `auto` | The effort level of the agent types: `auto` (the model's default), `low`, `medium`, `high`, `xhigh` or `max` |
 | `autoUpgrade` | `false` | Check once a day for a newer Mythos release, and use the newest that answers instead of `model` |
 

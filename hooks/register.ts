@@ -104,7 +104,7 @@ export const register: Register = (on, options) => {
       // The name can be taken. Routing, effort and the release check do not need it.
       $.ui.toast(`${$.plugin.name}: /${COMMAND} is unavailable: ${error instanceof Error ? error.message : String(error)}`)
     })
-    if (!isValid) $.ui.toast(`${$.plugin.name}: the model setting is not a claude-mythos-* ID; using ${configured}`)
+    if (!isValid) $.ui.toast(`${$.plugin.name}: the model setting is not a numbered claude-mythos ID; using ${configured}`)
     $.ui.status(statusText(await currentMode($, startMode)))
     if (effort !== undefined) raised = await applyEffort($, effort)
 

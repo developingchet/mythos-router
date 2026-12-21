@@ -51,8 +51,8 @@ stays pinned by version and hash.
 
 - Only the `composer`, `bridge` and `sdk` origins may turn routing on or run `check`; every origin may turn it
   off.
-- `model` accepts only `claude-mythos-*` IDs. `autoUpgrade` stays off by default, and a stored newer model
-  applies only while it is on.
+- `model` accepts only numbered `claude-mythos-<major>[-<minor>]` IDs. `autoUpgrade` stays off by default, and
+  a stored newer model applies only while it is on.
 - The release check counts a model as present only on an answer or an `empty-reply`, and counts as finished,
   which holds the next automatic check back a day, only when every ID it asked for answered or was refused.
 
