@@ -28,12 +28,28 @@ export const newerOf = (a: string, b: string | undefined): string => {
   return isNewer(right, left) ? (b as string) : a
 }
 
-/** The IDs a release after `id` would most likely carry: next minor, then next major. */
+// A line can skip minor versions, and other Claude lines have gone straight to
+// a .5 release, so that one is asked for even when it is further ahead.
+const MINORS_AHEAD: readonly number[] = [1, 2, 3]
+const HALF_STEP = 5
+const NEXT_MAJOR_MINORS: readonly number[] = [0, 1]
+
+/**
+ * The IDs a release after `id` would most likely carry, nearest first: the
+ * next three minors, the .5 if it is further ahead, then the next major's
+ * first two.
+ */
 export const successors = (id: string): readonly string[] => {
   const v = parseMythos(id)
   if (v === undefined) return []
 
-  return [formatMythos({ major: v.major, minor: v.minor + 1 }), formatMythos({ major: v.major + 1, minor: 0 })]
+  const near = MINORS_AHEAD.map(step => v.minor + step)
+  const minors = v.minor >= HALF_STEP || near.includes(HALF_STEP) ? near : [...near, HALF_STEP]
+
+  return [
+    ...minors.map(minor => ({ major: v.major, minor })),
+    ...NEXT_MAJOR_MINORS.map(minor => ({ major: v.major + 1, minor })),
+  ].map(formatMythos)
 }
 
 /**

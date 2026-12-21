@@ -4,10 +4,27 @@ import { newerOf, parseMythos, successors } from './model-id'
 
 const NEWEST_KEY = 'newestModel'
 const CHECKED_AT_KEY = 'newestCheckedAt'
+const ATTEMPTED_AT_KEY = 'newestAttemptedAt'
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
+// How long an automatic check that did not finish waits before the next one.
+const RETRY_INTERVAL_MS = 60 * 60 * 1000
 const MAX_STEPS = 4
 const PROBE_MAX_TOKENS = 16
 const PROBE_TIMEOUT_MS = 30_000
+// An API error with one of these statuses says the account cannot use the ID:
+// it does not exist, or access is refused. Any other failure, such as no
+// response, a rate limit or a server error, says nothing about the model.
+const REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 403, 404])
+
+type Probe = 'answered' | 'refused' | 'inconclusive'
+
+/** What a release check ended with. */
+export type CheckResult = {
+  /** A newer ID that answered, now stored. */
+  readonly found: string | undefined
+  /** False when a probe that could have found a release got no verdict. */
+  readonly isComplete: boolean
+}
 
 /** The newest Mythos ID an earlier check found, kept across sessions. */
 export async function storedNewest($: EngineInterface): Promise<string | undefined> {
@@ -27,8 +44,9 @@ export async function effectiveModel($: EngineInterface, configured: string, aut
 // A reply proves the account can use a model, and so does a reply with no
 // text: a model that thinks first can spend a small cap before it writes. A
 // missing model, refused access, a rate limit and a timeout all leave the
-// current choice alone.
-async function answers($: EngineInterface, model: string): Promise<boolean> {
+// current choice alone. The call itself rejects only for a request Claude Code
+// will not send, such as a model the organization blocks.
+async function probe($: EngineInterface, model: string): Promise<Probe> {
   try {
     const reply = await $.model.complete({
       model,
@@ -38,57 +56,72 @@ async function answers($: EngineInterface, model: string): Promise<boolean> {
       timeoutMs: PROBE_TIMEOUT_MS,
     })
 
-    return reply.isAnswered || reply.reason === 'empty-reply'
+    if (reply.isAnswered || reply.reason === 'empty-reply') return 'answered'
+    const isRefused = reply.reason === 'api-error' && reply.status !== null && REFUSAL_STATUSES.has(reply.status)
+
+    return isRefused ? 'refused' : 'inconclusive'
   } catch {
-    return false
+    return 'refused'
   }
 }
 
-async function probeFrom($: EngineInterface, start: string): Promise<string> {
+async function probeFrom($: EngineInterface, start: string): Promise<{ newest: string; isComplete: boolean }> {
   let current = start
   for (let step = 0; step < MAX_STEPS; step += 1) {
     let found: string | undefined
+    let isComplete = true
     for (const candidate of successors(current)) {
-      if (await answers($, candidate)) {
+      const result = await probe($, candidate)
+      if (result === 'answered') {
         found = candidate
         break
       }
+      if (result === 'inconclusive') isComplete = false
     }
-    if (found === undefined) return current
+    if (found === undefined) return { newest: current, isComplete }
     current = found
   }
 
-  return current
+  return { newest: current, isComplete: true }
 }
+
+const isWithin = (at: unknown, now: number, interval: number): boolean =>
+  typeof at === 'number' && at <= now && now - at < interval
 
 /**
  * Looks for a Mythos release newer than the configured ID and any earlier
- * find, at most once a day unless `isForced`. Stores and resolves the newer
- * ID when one answered, else resolves undefined.
+ * find. Unless `isForced`, it does nothing for a day after a check that
+ * finished, or for an hour after one that did not. A newer ID that answered is
+ * stored and returned.
  */
 export async function checkForNewer(
   $: EngineInterface,
   configured: string,
   isForced: boolean,
   isCurrent: () => boolean,
-): Promise<string | undefined> {
+): Promise<CheckResult> {
   const generation = await $.store.get('discoveryGeneration')
   const now = await $.clock.now()
-  const checkedAt = await $.store.get(CHECKED_AT_KEY)
-  const isRecent = typeof checkedAt === 'number' && checkedAt <= now && now - checkedAt < CHECK_INTERVAL_MS
-  if (isRecent && !isForced) return undefined
+  const isRecent = isWithin(await $.store.get(CHECKED_AT_KEY), now, CHECK_INTERVAL_MS) ||
+    isWithin(await $.store.get(ATTEMPTED_AT_KEY), now, RETRY_INTERVAL_MS)
+  if (isRecent && !isForced) return { found: undefined, isComplete: true }
 
-  await $.store.set(CHECKED_AT_KEY, now)
+  // Stored before the first probe, so a check cut short by the end of the
+  // process also waits before the next one.
+  await $.store.set(ATTEMPTED_AT_KEY, now)
   const before = newerOf(configured, await storedNewest($))
-  const after = await probeFrom($, before)
+  const { newest: after, isComplete } = await probeFrom($, before)
   const latest = await storedNewest($)
-  if (after === before || newerOf(after, latest) !== after || await $.store.get('discoveryGeneration') !== generation || !isCurrent()) return undefined
+  if (await $.store.get('discoveryGeneration') !== generation || !isCurrent()) return { found: undefined, isComplete }
+
+  if (isComplete) await $.store.set(CHECKED_AT_KEY, now)
+  if (after === before || newerOf(after, latest) !== after) return { found: undefined, isComplete }
 
   await $.store.set(NEWEST_KEY, after)
   const at = await $.clock.now()
   if (isCurrent()) await $.store.set('verifiedModel', { model: after, at })
 
-  return after
+  return { found: after, isComplete }
 }
 
 export async function clearDiscovery($: EngineInterface): Promise<void> {
@@ -101,7 +134,7 @@ export async function clearDiscovery($: EngineInterface): Promise<void> {
 
 export async function verifyModel($: EngineInterface, model: string, isCurrent: () => boolean): Promise<boolean> {
   const generation = await $.store.get('discoveryGeneration')
-  const ok = await answers($, model)
+  const ok = await probe($, model) === 'answered'
   const at = await $.clock.now()
   if (await $.store.get('discoveryGeneration') === generation && isCurrent()) {
     await $.store.set('verifiedModel', { model, at, failed: !ok })

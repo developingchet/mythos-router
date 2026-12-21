@@ -5,6 +5,7 @@ import type { EffortLevel, RoutingMode } from '../types'
 import { configuredEffort, registerWithEffort } from './agent-effort'
 import { configuredModel, newerOf, parseMythos } from './model-id'
 import { checkForNewer, effectiveModel, storedNewest, clearDiscovery, verifyModel, verification } from './upgrade'
+import type { CheckResult } from './upgrade'
 
 const COMMAND = 'mythos-subagents'
 const AGENT_TYPES = ['general', 'analyst'] as const
@@ -106,7 +107,7 @@ export const register: Register = (on, options) => {
       checking = true
       const startedAt = revision
       void checkForNewer($, configured, false, () => revision === startedAt)
-        .then(found => revision !== startedAt || pin !== undefined || found === undefined || $.ui.toast(`Mythos subagents now run on ${found}`))
+        .then(({ found }) => revision !== startedAt || pin !== undefined || found === undefined || $.ui.toast(`Mythos subagents now run on ${found}`))
         .catch(() => undefined)
         .finally(() => { checking = false })
     }
@@ -202,15 +203,19 @@ export const register: Register = (on, options) => {
       if (!isOwner) return { text: `/${COMMAND} check can only be run by the session's owner.` }
       if (checking) return { text: 'A release check is already in progress.' }
       checking = true
-      let found: string | undefined
+      let result: CheckResult
       try {
-        found = await checkForNewer($, configured, true, () => revision === requestedAt)
+        result = await checkForNewer($, configured, true, () => revision === requestedAt)
       } finally {
         checking = false
       }
       if (requestedAt !== revision) return { text: 'Settings changed during discovery. Check status.' }
+      const { found, isComplete } = result
       const newest = found ?? newerOf(configured, await storedNewest($))
 
+      if (!found && !isComplete) {
+        return { text: `The check for a release newer than ${newest} did not finish: a probe got no verdict. Run it again later.` }
+      }
       if (!found && newest !== configured) {
         return { text: `No Mythos release newer than ${newest} answered. ${newest} is cached and was not rechecked.` }
       }

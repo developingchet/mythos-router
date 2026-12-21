@@ -93,5 +93,16 @@ export const fakeModels = (replies: Readonly<Record<string, ProbeReply>>, asked:
     return { value: { isAnswered: false, reason: 'api-error', status: 404, error: {} } as ModelCompleteResult }
   }
 
+/**
+ * Stands in for an API that gives no verdict on any model: no response with a
+ * `status` of null, else that error status.
+ */
+export const failingModels = (status: number | null, asked: string[]) =>
+  (_$: unknown, e: ModelCompleteInput): { value: ModelCompleteResult } => {
+    asked.push(e.model)
+
+    return { value: { isAnswered: false, reason: 'api-error', status, error: {} } as ModelCompleteResult }
+  }
+
 // The release check is off by default; tests say so where it matters.
 export const quiet = { autoUpgrade: false }
