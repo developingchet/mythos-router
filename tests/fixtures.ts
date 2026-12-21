@@ -43,10 +43,14 @@ export const commandInput = (args: string, kind: PromptOrigin['kind'] = 'compose
 /** A `-p` run's start, which draws nowhere. */
 export const sessionInput = (): SessionStartInput => ({ cwd: '.', surface: null, isInteractive: false })
 
-/** Answers what the plugin's `session.start` hook calls beneath it, and the start itself. */
-export const answerSessionStart = (on: On): void => {
+/**
+ * Answers what the plugin's `session.start` hook calls beneath it, and the
+ * start itself. With `isCommandTaken`, the command's registration is refused.
+ */
+export const answerSessionStart = (on: On, { isCommandTaken = false }: { isCommandTaken?: boolean } = {}): void => {
   on('session.start', (_$: unknown, e: SessionStartInput) => ({ cwd: e.cwd }))
-  on('command.register', (_$: unknown, e: { name: string }) => ({ value: { command: e.name } }))
+  on('command.register', (_$: unknown, e: { name: string }) =>
+    (isCommandTaken ? { deny: `/${e.name} is taken` } : { value: { command: e.name } }))
   on('ui.status', () => ({ value: undefined }))
 }
 

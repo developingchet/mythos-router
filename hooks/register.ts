@@ -64,11 +64,12 @@ const effortText = (effort: EffortLevel | undefined): string =>
 // The session's effort does not reach a subagent on another model, and an
 // agent.spawn hook cannot set one, so the configured level goes on the agent
 // types themselves: each is registered again from its file with `effort`.
+// Resolves the names of the types that took the level.
 async function applyEffort($: EngineInterface, effort: EffortLevel): Promise<string[]> {
   const applied = await Promise.all(AGENT_TYPES.map(name => registerWithEffort($, name, effort)))
   const kept = AGENT_TYPES.filter((_, i) => !applied[i]).map(name => `${$.plugin.name}:${name}`)
   if (kept.length > 0) $.ui.toast(`${$.plugin.name}: ${kept.join(', ')} run at the model's default effort, not ${effort}`)
-  return kept
+  return AGENT_TYPES.filter((_, i) => applied[i])
 }
 
 async function currentMode($: EngineInterface, startMode: RoutingMode): Promise<RoutingMode> {
@@ -81,7 +82,8 @@ export const register: Register = (on, options) => {
     ? MODES[options.routing] ?? 'off' : 'off'
   const autoUpgrade = options.autoUpgrade === true
   const effort = configuredEffort(options.effort)
-  let defaults: string[] = []
+  // The agent types this load of the module has registered with `effort`.
+  let raised: readonly string[] = []
   let pin: string | undefined
   let revision = 0
   let checking = false
@@ -98,10 +100,13 @@ export const register: Register = (on, options) => {
       name: COMMAND,
       description: 'Run subagents on Claude Mythos: on, all, off, status, or check for a newer release',
       argumentHint: 'on|all|off|status|check|verify|reset|pin|unpin|history',
+    }).catch((error: unknown) => {
+      // The name can be taken. Routing, effort and the release check do not need it.
+      $.ui.toast(`${$.plugin.name}: /${COMMAND} is unavailable: ${error instanceof Error ? error.message : String(error)}`)
     })
     if (!isValid) $.ui.toast(`${$.plugin.name}: the model setting is not a claude-mythos-* ID; using ${configured}`)
     $.ui.status(statusText(await currentMode($, startMode)))
-    if (effort !== undefined) defaults = await applyEffort($, effort)
+    if (effort !== undefined) raised = await applyEffort($, effort)
 
     if (autoUpgrade && !pin && !checking) {
       checking = true
@@ -227,6 +232,9 @@ export const register: Register = (on, options) => {
 
     const mode = await currentMode($, startMode)
     const types = AGENT_TYPES.map(name => `${$.plugin.name}:${name}`)
+    const defaults = effort === undefined
+      ? []
+      : AGENT_TYPES.filter(name => !raised.includes(name)).map(name => `${$.plugin.name}:${name}`)
     const levels = defaults.length ? types.map(type => `${type} — ${effortText(defaults.includes(type) ? undefined : effort)}`).join('\n')
       : `${types.join(', ')} run on ${model} at ${effortText(effort)}.`
     const availability = await verification($, model).catch(() => 'unverified')

@@ -291,6 +291,8 @@ The main session remained on Opus.
   plugin option cannot be substituted into an agent file's frontmatter.
 - `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` outranks the plugin.
 - The release check finds only the IDs listed under [Staying on the newest Mythos](#staying-on-the-newest-mythos).
+- If another command already has the name `mythos-subagents`, a toast says so. The agent types, the `routing`
+  and `effort` options and the release check work without the command.
 
 ## Standards
 
