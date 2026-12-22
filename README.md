@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".claude-plugin/icon.png" alt="mythos-router logo: an arrow from a session panel to an orange card holding a spark" width="160">
+  <img src=".github/logo.webp" width="192" alt="A prism directing light along three routes">
 </p>
 
 # mythos-router
